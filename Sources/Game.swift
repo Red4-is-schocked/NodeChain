@@ -18,6 +18,15 @@ struct Orb { var p: CGPoint; var r: CGFloat; var value: CGFloat }
 struct Particle { var p: CGPoint; var v: CGVector; var life: CGFloat; var color: Color }
 enum Phase { case menu, playing, over }
 
+enum Difficulty: String, CaseIterable, Identifiable {
+    case easy = "Easy", medium = "Medium", hard = "Hard"
+    var id: String { rawValue }
+    var bots: Int { self == .easy ? 9 : self == .medium ? 12 : 14 }
+    var turn: CGFloat { self == .easy ? 0.07 : self == .medium ? 0.11 : 0.16 }
+    var lookAhead: Int { self == .easy ? 2 : self == .medium ? 4 : 7 }
+    var huntRange: CGFloat { self == .easy ? 0 : self == .medium ? 200 : 320 }
+}
+
 extension Color {
     init(hex: UInt) {
         self.init(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
@@ -41,6 +50,7 @@ final class Game: NSObject, ObservableObject {
     var particles: [Particle] = []
     var steer: CGFloat = 0
     var boosting = false
+    private(set) var level = Difficulty.medium
     var best = UserDefaults.standard.integer(forKey: "best")
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
@@ -58,8 +68,10 @@ final class Game: NSObject, ObservableObject {
     private func reset() {
         let names = ["VECTOR","RELAY","AXIOM","ORBIT","PILOT-7","GRID-9","ECHO","TRACE","PULSE","NODE-X","CIPHER","QUARTZ","DRIFT","HALO-2"]
         let colors: [UInt] = [0x5EEAD4, 0xF9A8D4, 0xA5B4FC, 0x86EFAC, 0xFDBA74, 0x7DD3FC, 0xD8B4FE]
-        snakes = [Snake(name: "You", color: .gold, path: [CGPoint(x: 1800, y: 1200)])]
-        for (i, n) in names.enumerated() {
+        level = Difficulty(rawValue: UserDefaults.standard.string(forKey: "difficulty") ?? "") ?? .medium
+        let player = UserDefaults.standard.string(forKey: "username") ?? ""
+        snakes = [Snake(name: player.isEmpty ? "You" : player, color: .gold, path: [CGPoint(x: 1800, y: 1200)])]
+        for (i, n) in names.prefix(level.bots).enumerated() {
             snakes.append(Snake(name: n, color: Color(hex: colors[i % colors.count]), path: [Game.randomPoint(300)]))
         }
         orbs = []; particles = []
@@ -112,7 +124,7 @@ final class Game: NSObject, ObservableObject {
             snakes[0].boosting = boosting && snakes[0].length > 50
         } else {
             let turn = wrap(think(i) - snakes[i].angle)
-            snakes[i].angle += max(-0.14, min(0.14, turn))
+            snakes[i].angle += max(-level.turn, min(level.turn, turn))
         }
         var s = snakes[i]
         let p = ahead(s.head, s.angle, s.boosting ? 4.94 : 2.6)
@@ -129,7 +141,7 @@ final class Game: NSObject, ObservableObject {
         var hunting = false
         var near: [CGPoint] = []
         for (j, o) in snakes.enumerated() where j != i && o.alive {
-            if goal == nil && s.length > 80 && distance(head, o.head) < 260 {
+            if goal == nil && s.length > 80 && distance(head, o.head) < level.huntRange {
                 goal = ahead(o.head, o.angle, 90); hunting = true
             }
             near += o.segments.filter { distance(head, $0) < 140 }
@@ -152,7 +164,7 @@ final class Game: NSObject, ObservableObject {
         for off: CGFloat in [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 3.14] {
             let a = want + off
             var cost = abs(off) + abs(wrap(a - s.angle)) * 0.3
-            for step in 1...6 {
+            for step in 1...level.lookAhead {
                 let d = CGFloat(step) * 18
                 let p = ahead(head, a, d)
                 if p.x < 30 || p.y < 30 || p.x > Game.world.width - 30 || p.y > Game.world.height - 30

@@ -11,6 +11,10 @@ struct GameView: View {
     @StateObject private var game = Game()
     @GestureState private var stick: (start: CGPoint, now: CGPoint)? = nil
     @GestureState private var pressing = false
+    @AppStorage("username") private var username = ""
+    @AppStorage("difficulty") private var difficulty = Difficulty.medium.rawValue
+    @State private var draft = ""
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
@@ -35,9 +39,12 @@ struct GameView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
             }
-            if game.phase == .playing { hud } else { menu }
+            if game.phase == .playing { hud }
+            else if username.isEmpty { namePrompt }
+            else { menu }
         }
         .onChange(of: pressing) { game.boosting = $0 }
+        .sheet(isPresented: $showSettings) { SettingsView() }
     }
 
     private var hud: some View {
@@ -50,13 +57,13 @@ struct GameView: View {
                 Spacer()
                 VStack(alignment: .leading, spacing: 2) {
                     let ranked = game.snakes.sorted { $0.length > $1.length }
-                    ForEach(Array(ranked.enumerated()).filter { $0.offset < 5 || $0.element.name == "You" }, id: \.element.name) { i, s in
+                    ForEach(Array(ranked.enumerated()).filter { $0.offset < 5 || $0.element.color == .gold }, id: \.offset) { i, s in
                         HStack {
-                            Text("\(i + 1). \(s.name)")
+                            Text("\(i + 1). \(s.name)").lineLimit(1)
                             Spacer()
                             Text("\(Int(s.length))")
                         }
-                        .foregroundColor(s.name == "You" ? .gold : .white)
+                        .foregroundColor(s.color == .gold ? .gold : .white)
                     }
                 }
                 .font(.caption.monospaced())
@@ -77,15 +84,36 @@ struct GameView: View {
         .padding()
     }
 
+    private var cleanDraft: String { String(draft.trimmingCharacters(in: .whitespaces).prefix(12)) }
+
+    private var namePrompt: some View {
+        VStack(spacing: 12) {
+            Text("Choose your username").font(.title2.bold())
+            TextField("Username", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .frame(width: 240)
+                .onSubmit { username = cleanDraft }
+            Button("Save") { username = cleanDraft }
+                .buttonStyle(.borderedProminent)
+                .disabled(cleanDraft.isEmpty)
+        }
+        .padding(24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+    }
+
     private var menu: some View {
         VStack(spacing: 14) {
             Text(game.phase == .over ? "Crashed" : "Node Chain").font(.largeTitle.bold())
-            Text(game.phase == .over ? "Length reached: \(Int(game.snakes[0].length))" : "Drag to steer. Hold Boost to speed up.")
+            Text(game.phase == .over ? "Length reached: \(Int(game.snakes[0].length))" : "Hi \(username). Drag to steer, hold Boost to speed up.")
+            Text("Difficulty: \(difficulty)").font(.footnote)
             Button(game.phase == .over ? "Retry" : "Play") { game.start() }
                 .font(.headline)
                 .foregroundColor(.navy)
                 .padding(.horizontal, 60).padding(.vertical, 14)
                 .background(Color.gold, in: Capsule())
+            Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape.fill") }
+                .foregroundColor(.white)
         }
         .padding(32)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
@@ -143,5 +171,37 @@ struct GameView: View {
             let p = CGPoint(x: map.minX + s.head.x / Game.world.width * map.width, y: map.minY + s.head.y / Game.world.height * map.height)
             ctx.fill(circle(p, i == 0 ? 3.5 : 2), with: .color(s.color))
         }
+    }
+}
+
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("username") private var username = ""
+    @AppStorage("difficulty") private var difficulty = Difficulty.medium.rawValue
+    @State private var name = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Username") {
+                    TextField("Username", text: $name).autocorrectionDisabled()
+                }
+                Section("Bot difficulty") {
+                    Picker("Difficulty", selection: $difficulty) {
+                        ForEach(Difficulty.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            .navigationTitle("Settings")
+            .toolbar {
+                Button("Done") {
+                    let clean = String(name.trimmingCharacters(in: .whitespaces).prefix(12))
+                    if !clean.isEmpty { username = clean }
+                    dismiss()
+                }
+            }
+        }
+        .onAppear { name = username }
     }
 }
